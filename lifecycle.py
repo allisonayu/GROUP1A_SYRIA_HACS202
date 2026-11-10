@@ -89,9 +89,10 @@ def stop_extra(directory):
             result=subprocess.run(['ausearch','-k',info['key']+'_exec','-ts',since.strftime('%m/%d/%Y'),since.strftime('%H:%M:%S'),'--raw'],stdout=handle,stderr=subprocess.PIPE)
             if result.returncode not in (0,1):raise RuntimeError(result.stderr.decode())
         run('auditctl','-D','-k',info['key'])
-        with (out/'system.log').open('wb') as handle:
-            run('lxc','exec',name,'--','journalctl','-b','--no-pager','--output=short-iso',stdout=handle,stderr=subprocess.STDOUT)
-        write_json(out/'network-end.json',json.loads(subprocess.check_output(['lxc','query','/1.0/instances/'+name+'/state'],text=True)).get('network'))
+        if not (out/'system.log').exists():
+            with (out/'system.log').open('wb') as handle:
+                run('lxc','exec',name,'--','journalctl','-b','--no-pager','--output=short-iso',stdout=handle,stderr=subprocess.STDOUT)
+        if not (out/'network-end.json').exists():write_json(out/'network-end.json',json.loads(subprocess.check_output(['lxc','query','/1.0/instances/'+name+'/state'],text=True)).get('network'))
         meta.rename(out/'extra.finished.json')
 
 def verify_backup():
@@ -113,7 +114,7 @@ def status():
     if shutil.disk_usage(DATA).free//1048576<int(C['min_free']):problems.append('low disk space')
     for name in C['names']:
         result=subprocess.run(['lxc','list','^'+name+'$','-c','s','--format','csv'],capture_output=True,text=True)
-        if result.stdout.strip()!='RUNNING':problems.append(name+' is not running')
+        if result.stdout.strip()!='RUNNING' and not (cycle_dir()/name/'leave_reason').exists():problems.append(name+' is not running')
     directory=cycle_dir()
     if (directory/'pids.txt').exists():
         for value in (directory/'pids.txt').read_text().split():
@@ -169,6 +170,10 @@ def end_container(name,reason,out):
         time.sleep(.1)
     else:raise RuntimeError(name+' recording did not finish; refusing reset')
     subprocess.run(['screen','-S','mitm_'+name,'-X','quit'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    with (out/'system.log').open('wb') as handle:
+        run('lxc','exec',name,'--','journalctl','-b','--no-pager','--output=short-iso',stdout=handle,stderr=subprocess.STDOUT)
+    write_json(out/'network-end.json',json.loads(subprocess.check_output(['lxc','query','/1.0/instances/'+name+'/state'],text=True)).get('network'))
+    run('lxc','stop',name)
 
 def monitor():
     directory=cycle_dir(); tracker=Sessions(C['names'],time.monotonic());started=time.monotonic();last_health=started

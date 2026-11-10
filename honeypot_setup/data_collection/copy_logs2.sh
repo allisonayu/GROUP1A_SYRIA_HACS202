@@ -21,9 +21,15 @@ for NAME in "${CONTAINERS[@]}"; do
   for LOG in auth.log commands.log; do
     # pull log out of contaienr into temp file
     # if pull fails, skip to next log
-    if ! lxc file pull "$NAME/var/log/$LOG" "$LOG_TMP/$LOG"; then
+    if ! timeout 10 lxc file pull "$NAME/var/log/$LOG" "$LOG_TMP/$LOG"; then
       echo "could not copy $LOG from $NAME" >&2
-      failed=1
+      printf 'guest log unavailable after session\n' > "$OUT/$LOG.unavailable"
+      continue
+    fi
+
+    if [ -L "$LOG_TMP/$LOG" ] || [ ! -f "$LOG_TMP/$LOG" ]; then
+      printf 'guest log is not a regular file\n' > "$OUT/$LOG.unavailable"
+      rm -f "$LOG_TMP/$LOG"
       continue
     fi
 
