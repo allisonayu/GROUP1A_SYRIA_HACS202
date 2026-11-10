@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly honeypot health check
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

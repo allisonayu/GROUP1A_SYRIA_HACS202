@@ -1,0 +1,20 @@
+[Unit]
+Description=HR honeypot lifecycle
+Wants=network-online.target
+After=network-online.target honeypots.service auditd.service snap.lxd.daemon.service
+Requires=honeypots.service auditd.service
+ConditionPathExists=/home/aces/scripts/state/initialized.json
+
+[Service]
+Type=simple
+WorkingDirectory=/home/aces/scripts
+ExecStart=/home/aces/scripts/pipeline.sh
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=120
+KillMode=control-group
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

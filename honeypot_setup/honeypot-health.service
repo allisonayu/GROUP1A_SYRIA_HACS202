@@ -1,0 +1,8 @@
+[Unit]
+Description=Check honeypot health
+After=honeypot-lifecycle.service
+ConditionPathExists=/home/aces/scripts/state/initialized.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/aces/scripts/lifecycle.py health

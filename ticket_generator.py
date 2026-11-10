@@ -11,9 +11,9 @@ from pathlib import Path
 
 #Ticket count for each level
 TICKET_RANGES = {
-    "low": 100,
-    "medium": 200,
-    "high": 300,
+    "low": (10, 25),
+    "medium": (60, 100),
+    "high": (200, 300),
 }
 
 AREA_CODES = [
@@ -66,13 +66,17 @@ def make_ticket(fake: Faker, rng: random.Random, ticket_num: int, now:datetime):
         }
     }
 
-def generate_batch(level: str):
+def generate_batch(level: str, count=None):
     level = level.lower()
     rng = random.Random()
     if level not in TICKET_RANGES:
         raise ValueError("level must be low, medium or high")
 
-    count = TICKET_RANGES[level]
+    minimum, maximum = TICKET_RANGES[level]
+    if count is None:
+        count = rng.randint(minimum, maximum)
+    if not minimum <= count <= maximum:
+        raise ValueError(f"{level} ticket count must be between {minimum} and {maximum}")
     fake = Faker("en_US")
     now = datetime.now()
     #start ticket numbering at a random offset so IDs don't reveal the level
@@ -85,6 +89,9 @@ def write_JSON(batch: dict, out_dir: Union[str, Path]):
     file_path = Path(out_dir)
     file_path.mkdir(parents=True, exist_ok=True)
 
+    if any(file_path.iterdir()):
+        raise ValueError("output directory must be empty")
+
     for t in batch["tickets"]:
         p = file_path / f"{t['ticket_id']}.json"
         p.write_text(json.dumps(t,indent=2))
@@ -94,9 +101,10 @@ def main():
     ap = argparse.ArgumentParser(description="Generate fake HR help desk tickets.")
     ap.add_argument("--level", choices=TICKET_RANGES.keys(), required=True)
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--count", type=int)
     args = ap.parse_args()
 
-    batch = generate_batch(args.level)
+    batch = generate_batch(args.level, args.count)
     write_JSON(batch, args.out_dir)
     return 0
 

@@ -2,10 +2,15 @@
 # copies logs and session recordings out of each honeypot container onto host
 
 # load settings from config.sh
+set -euo pipefail
+
 source "$(dirname "$0")/../config.sh"
 
 # which cycle we're on
-CYCLE=$(cat "$CYCLE_FILE")
+CYCLE=$(cat "$CYCLE_FILE") || exit 1
+LOG_TMP=$(mktemp -d) || exit 1
+failed=0
+trap 'rm -rf -- "$LOG_TMP"' EXIT
 
 # for each honeypot container
 for NAME in "${CONTAINERS[@]}"; do
@@ -16,23 +21,30 @@ for NAME in "${CONTAINERS[@]}"; do
   for LOG in auth.log commands.log; do
     # pull log out of contaienr into temp file
     # if pull fails, skip to next log
-    lxc file pull "$NAME/var/log/$LOG" "/tmp/$LOG" 2>/dev/null || continue
+    if ! lxc file pull "$NAME/var/log/$LOG" "$LOG_TMP/$LOG"; then
+      echo "could not copy $LOG from $NAME" >&2
+      failed=1
+      continue
+    fi
 
     # cmp -s: compares two files quietly
-    if ! cmp -s "/tmp/$LOG" "$OUT/$LOG.latest"; then
+    if ! cmp -s "$LOG_TMP/$LOG" "$OUT/$LOG.latest"; then
       # new copy is diff from last one we saved --> keep snapshot with curr UTC time in its name
-      cp "/tmp/$LOG" "$OUT/$LOG.$(date -u +%Y%m%dT%H%M%SZ)"
-      cp "/tmp/$LOG" "$OUT/$LOG.latest" # store as latest version for next comparison
+      cp "$LOG_TMP/$LOG" "$OUT/$LOG.$(date -u +%Y%m%dT%H%M%S.%NZ)"
+      cp "$LOG_TMP/$LOG" "$OUT/$LOG.latest" # store as latest version for next comparison
     fi
 
     # delete temp file
-    rm -f "/tmp/$LOG"
+    rm -f "$LOG_TMP/$LOG"
   done
 
   # session recordings
   # make temp folder and pull container's recordings into it
-  TMP=$(mktemp -d)
-  lxc file pull -r "$NAME/var/log/sessions" "$TMP/" 2>/dev/null
+  TMP=$(mktemp -d "$LOG_TMP/sessions.XXXXXX")
+  if ! lxc file pull -r "$NAME/var/log/sessions" "$TMP/" 2>/dev/null; then
+    rm -rf "$TMP"
+    continue
+  fi
   mkdir -p "$OUT/sessions" # folder on host to keep this container's recordings
 
   # for each recording file we pull
@@ -53,3 +65,5 @@ for NAME in "${CONTAINERS[@]}"; do
 done
 
 
+
+exit "$failed"

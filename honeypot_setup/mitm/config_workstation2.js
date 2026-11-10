@@ -17,7 +17,8 @@ module.exports = {
   logging: {
     streamOutput: '/root/MITM_data/workstation2/sessions',
     loginAttempts: '/root/MITM_data/workstation2/login_attempts',
-    logins: '/root/MITM_data/workstation2/logins'
+    logins: '/root/MITM_data/workstation2/logins',
+    lifecycleEvents: '/root/MITM_data/workstation2/events.jsonl'
   },
   server: {
     maxAttemptsPerConnection: 6,
