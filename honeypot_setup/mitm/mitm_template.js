@@ -29,6 +29,7 @@ module.exports = {
   },
   autoAccess: {
     enabled: true,
+    passwordOnly: true,
     cacheSize: 5000,
     lockToFirstAttacker: true, // one attacker at a time
     postAccessScript: null,
@@ -41,7 +42,7 @@ module.exports = {
       fixed: {
         enabled: true,
         upperLimit: false,
-        attempts: 3,
+        attempts: 1,
       },
     }
   }

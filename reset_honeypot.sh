@@ -1,7 +1,7 @@
 #!/bin/bash
 # resets a honeypot by rolling it back to its clean snapshot
 # usage: ./reset_honeypot.sh --all
-# needs the prepared baseline snapshot on each one first
+# needs a snapshot called "prepared" on each one first: lxc snapshot workstation1 prepared
 
 set -euo pipefail
 
@@ -73,17 +73,23 @@ reset() {
         return 1
     fi
 
-    printf '%s:%s\n' "$USERNAME" "$PASS" | lxc exec "$name" -- chpasswd
+    # Preserve the decoy's non-sudo primary group and home.
+    lxc exec "$name" -- usermod --login admin "$USERNAME"
+    printf '%s:%s\n' admin "$PASS" root "$ROOT_DECOY_PASSWORD" | lxc exec "$name" -T -- chpasswd -c SHA512
+    printf "%s\n" "PermitRootLogin yes" | lxc exec "$name" -T -- tee /etc/ssh/sshd_config.d/00-decoy-root.conf >/dev/null
+    lxc exec "$name" -- sshd -t
+    lxc exec "$name" -- systemctl reload ssh
     lxc exec "$name" -- rm -f /etc/profile.d/cmdlog.sh
     lxc exec "$name" -- chmod 600 /var/log/commands.log
     lxc exec "$name" -- hostnamectl set-hostname hrdesk
     lxc exec "$name" -- sed -i "s/\b$name\b/hrdesk/g" /etc/hosts
     lxc exec "$name" -- mkdir -p "$TICKETS_DIR"
+    # clear old tickets before loading this cycle's amount
     lxc exec "$name" -- find "$TICKETS_DIR" -mindepth 1 -maxdepth 1 -delete
     if [ "$count" -gt 0 ]; then
         lxc file push --quiet "$tmp"/*.json "$name$TICKETS_DIR/"
     fi
-    lxc exec "$name" -- chown -R "$USERNAME:$USERNAME" "$TICKETS_DIR"
+    lxc exec "$name" -- chown -R "admin:$USERNAME" "$TICKETS_DIR"
     actual=$(lxc exec "$name" -- find "$TICKETS_DIR" -maxdepth 1 -type f -name "*.json" -printf "." | wc -c)
     [ "$actual" -eq "$count" ] || { log "$name ticket count mismatch"; return 1; }
     log "$name loaded $count $level tickets"
@@ -141,8 +147,13 @@ for i in "${!CONTAINERS[@]}"; do
     fi
 done
 
-mapfile -t PASSWORD_ORDER < <(printf '%s\n' "${PASSWORDS[@]}" | shuf)
-[ "${#PASSWORD_ORDER[@]}" -eq 4 ] && [ "$(printf '%s\n' "${PASSWORD_ORDER[@]}" | sort -u | wc -l)" -eq 4 ] || exit 1
+IFS= read -r ROOT_DECOY_PASSWORD < "$DECOY_PASSWORD_FILE"
+[ -n "$ROOT_DECOY_PASSWORD" ] || exit 1
+IFS= read -r DECOY_PASSWORD < /etc/honeypot-admin-password
+[ -n "$DECOY_PASSWORD" ] || exit 1
+PASSWORD_ORDER=()
+for _decoy in "${CONTAINERS[@]}"; do PASSWORD_ORDER+=("$DECOY_PASSWORD"); done
+unset _decoy DECOY_PASSWORD
 i=0
 printf '%s\n' "$CYCLE" > "$STATE/reset-in-progress"
 while IFS=$'\t' read -r name level count cycle; do

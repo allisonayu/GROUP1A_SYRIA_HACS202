@@ -5,6 +5,7 @@ import unittest
 
 Sessions=runpy.run_path(str(Path(__file__).resolve().parents[1]/'lifecycle.py'))['Sessions']
 
+# check disconnects, group resets, and the two time limits
 class SessionTests(unittest.TestCase):
     def test_unrelated_disconnect_does_not_end_session(self):
         s=Sessions(['a'],0);s.event('a',{'event':'authenticated','session':'one'},0)

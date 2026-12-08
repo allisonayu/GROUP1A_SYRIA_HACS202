@@ -6,7 +6,7 @@ PII_LEVELS=("control" "low" "medium" "high")
 TICKET_MINS=(0 10 60 200)
 TICKET_MAXS=(0 25 100 300)
 CONTAINER_IPS=("172.20.0.11" "172.20.0.12" "172.20.0.13" "172.20.0.14")
-PASSWORDS=("123456" "password" "User" "admin")
+DECOY_PASSWORD_FILE=/etc/honeypot-decoy-password
 
 USERNAME="helpdesk"
 TICKETS_DIR="/home/helpdesk/tickets"

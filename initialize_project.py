@@ -8,10 +8,12 @@ import sys
 import time
 from lifecycle import C, ROOT, STATE, log, run, write_json
 
+# run once to save the old setup and make the reset snapshots
 if __name__=='__main__':
     if (STATE/'initialized.json').exists():raise SystemExit('already initialized')
     if subprocess.run(['screen','-ls'],capture_output=True,text=True).stdout.find('.mitm_')>=0:raise SystemExit('stop collection before setup')
     STATE.mkdir(exist_ok=True,parents=True)
+    # reuse the backup if an earlier setup stopped partway through
     if (STATE/'initial-backup.json').exists():
         from lifecycle import verify_backup
         verify_backup()
@@ -30,6 +32,7 @@ if __name__=='__main__':
             run('lxc','snapshot',name,before,timeout=120)
             log('preserved '+before,name)
         write_json(STATE/'initial-backup.json',{'archive':str(archive),'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'snapshot':before,'time':stamp})
+    # same HR files on all four workstations
     master=Path('/root/master')
     files={
         'srv/hrdesk/README.txt':'HR Desk\nEmployee service requests are stored in /srv/hrdesk/tickets/open. Closed requests are retained by the service desk.\n',
@@ -38,6 +41,7 @@ if __name__=='__main__':
         'var/log/hrdesk/service.log':'2026-10-20T09:00:00Z service initialized\n'}
     for name,text in files.items():
         dest=master/name;dest.parent.mkdir(exist_ok=True,parents=True);dest.write_text(text)
+    # set up the ticket path and SSH inside each container
     script='''set -euo pipefail
 rm -f /etc/profile.d/cmdlog.sh
 chmod 600 /var/log/commands.log
@@ -53,6 +57,7 @@ printf 'HR Desk\nService requests: /srv/hrdesk/tickets/open\n' > /etc/motd
 /usr/sbin/sshd -t
 systemctl restart ssh
 '''
+    # give each workstation the same limits and save its baseline
     for name in C['names']:
         run('lxc','config','set',name,'limits.cpu','1')
         run('lxc','config','set',name,'limits.memory','768MiB')
@@ -75,6 +80,7 @@ systemctl restart ssh
         run('lxc','start',name)
         log('common baseline prepared',name)
     if not Path(C['cycle_file']).exists():Path(C['cycle_file']).write_text('1\n')
+    # load the first shuffled set of tickets after saving the baselines
     run(ROOT/'reset_honeypot.sh','--initialize',timeout=600)
     write_json(STATE/'initialized.json',{'time':stamp,'backup':str(archive),'baseline':C['snapshot']})
     log('initial randomized cycle prepared')

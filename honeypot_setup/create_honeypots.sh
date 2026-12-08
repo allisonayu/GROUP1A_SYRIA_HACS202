@@ -9,6 +9,11 @@ templateDirectory="/root/master"
 set -euo pipefail
 
 source "$(dirname "$0")/config.sh"
+IFS= read -r DECOY_PASSWORD < "$DECOY_PASSWORD_FILE"
+[ -n "$DECOY_PASSWORD" ] || exit 1
+PASSWORDS=()
+for _decoy in "${CONTAINERS[@]}"; do PASSWORDS+=("$DECOY_PASSWORD"); done
+unset _decoy DECOY_PASSWORD
 
 if [ "${#CONTAINERS[@]}" -ne "${#PASSWORDS[@]}" ] || [ "${#CONTAINERS[@]}" -ne "${#CONTAINER_IPS[@]}" ]; then
     echo "check container names, IPs, and passwords in config.sh" >&2
@@ -17,7 +22,7 @@ fi
 [ -d "$templateDirectory" ] || { echo "$templateDirectory is missing" >&2; exit 1; }
 CURR_DIR="$(cd -- "$(dirname "$0")" && pwd)"
 
-# MITM records commands; the old log path stays for exports
+# MITM logs every command typed. it runs on the host
 
 for i in "${!CONTAINERS[@]}"; do
     NAME="${CONTAINERS[$i]}"
@@ -49,10 +54,13 @@ for i in "${!CONTAINERS[@]}"; do
 
     # make the user attackers log into with a weak password
     lxc exec "$NAME" -- useradd -m -s /bin/bash "$USERNAME"
-    printf '%s:%s\n' "$USERNAME" "$PASS" | lxc exec "$NAME" -- chpasswd
+    printf '%s:%s\n' "$USERNAME" "$PASS" root "$PASS" | lxc exec "$NAME" -T -- chpasswd -c SHA512
 
     # turn on password login for ssh
     lxc exec "$NAME" -- bash -c "echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/00-honeypot.conf"
+    printf "%s\n" "PermitRootLogin yes" | lxc exec "$NAME" -T -- tee /etc/ssh/sshd_config.d/00-decoy-root.conf >/dev/null
+    lxc exec "$NAME" -- sshd -t
+    lxc exec "$NAME" -- systemctl reload ssh
     lxc exec "$NAME" -- hostnamectl set-hostname hrdesk
     lxc exec "$NAME" -- sed -i "s/\b$NAME\b/hrdesk/g" /etc/hosts
     lxc exec "$NAME" -- /usr/sbin/sshd -t
@@ -62,7 +70,7 @@ for i in "${!CONTAINERS[@]}"; do
     lxc exec "$NAME" -- mkdir -p "$TICKETS_DIR"
     lxc exec "$NAME" -- chown -R "$USERNAME":"$USERNAME" /home/"$USERNAME"
 
-    # keep the old log path for exports
+    # keep /var/log/commands.log for the old export script
     lxc exec "$NAME" -- touch /var/log/commands.log
     lxc exec "$NAME" -- chmod 600 /var/log/commands.log
 

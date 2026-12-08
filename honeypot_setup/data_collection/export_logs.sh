@@ -90,8 +90,27 @@ for NAME in "${CONTAINERS[@]}"; do
   echo "end: $(date -u '+%F %T') UTC" >> "$OUT/info.txt"
 done
 
+# Checks every session recording. A recording cut off mid-write (for example, because the
+# MITM process died) is moved to the quarantine folder instead of stopping the export,
+# so one broken file can't block the whole pipeline.
+QUARANTINE_DIR="/var/honeypot_quarantine"
 while IFS= read -r -d '' RECORDING; do
-  gzip -t "$RECORDING"
+  if ! gzip -t "$RECORDING"; then
+    mkdir -p "$QUARANTINE_DIR"
+
+    # Works out which workstation the file came from, using its path inside the cycle folder.
+    RELATIVE="${RECORDING#"$CYCLE_DIR"/}"
+    WORKSTATION="${RELATIVE%%/*}"
+
+    # Names the moved file like cycle_124_workstation2_<id>.gz, so it's clear where it came from.
+    DEST="$QUARANTINE_DIR/cycle_${CYCLE}_${WORKSTATION}_$(basename "$RECORDING")"
+    mv -- "$RECORDING" "$DEST"
+
+    # Leaves a note in the cycle folder, so the archive itself records what was removed and why.
+    echo "$(date -u '+%F %T') UTC quarantined truncated recording $(basename "$RECORDING") -> $DEST" \
+      >> "$CYCLE_DIR/$WORKSTATION/quarantined.txt"
+    echo "quarantined truncated recording $RECORDING" >&2
+  fi
 done < <(find "$CYCLE_DIR" -path '*/mitm/sessions/*.gz' -type f -print0)
 
 # archive whole cycle folder into compressed file
